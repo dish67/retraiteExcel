@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Affiche les prix du Bitcoin et de l'Ethereum sur un écran MAX7219.
+"""Affiche les prix du Bitcoin, de l'Ethereum et du Nano sur un écran MAX7219.
 
 Améliorations principales :
 - Source de prix fiable (API CoinGecko JSON) au lieu d'un parsing HTML fragile.
 - Gestion robuste des erreurs réseau + timeout.
 - Logging horodaté dans un fichier texte.
-- Affichage alterné BTC puis ETH toutes les 3 secondes.
+- Affichage alterné BTC, ETH puis XNO toutes les 3 secondes.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class Settings:
     refresh_seconds: int = 3
     log_file: Path = Path("/home/pi/bitcoin-bar/prix_crypto.txt")
     coingecko_url: str = (
-        "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd"
+        "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,nano&vs_currencies=usd"
     )
     request_timeout: int = 10
 
@@ -60,7 +60,7 @@ def setup_logger(log_file: Path) -> logging.Logger:
 
 
 def fetch_prices_usd(session: requests.Session, settings: Settings) -> dict[str, Optional[Decimal]]:
-    """Retourne les prix BTC et ETH en USD."""
+    """Retourne les prix BTC, ETH et XNO (Nano) en USD."""
     try:
         response = session.get(settings.coingecko_url, timeout=settings.request_timeout)
         response.raise_for_status()
@@ -68,7 +68,8 @@ def fetch_prices_usd(session: requests.Session, settings: Settings) -> dict[str,
 
         btc = Decimal(str(payload["bitcoin"]["usd"]))
         eth = Decimal(str(payload["ethereum"]["usd"]))
-        return {"BTC": btc, "ETH": eth}
+        xno = Decimal(str(payload["nano"]["usd"]))
+        return {"BTC": btc, "ETH": eth, "XNO": xno}
     except (
         requests.RequestException,
         KeyError,
@@ -76,11 +77,13 @@ def fetch_prices_usd(session: requests.Session, settings: Settings) -> dict[str,
         InvalidOperation,
         ValueError,
     ):
-        return {"BTC": None, "ETH": None}
+        return {"BTC": None, "ETH": None, "XNO": None}
 
 
 def format_price(price: Decimal) -> str:
-    return f"{price:,.0f}"
+    if price >= Decimal("1"):
+        return f"{price:,.0f}"
+    return f"{price:,.4f}"
 
 
 def display_message(device: max7219, text: str) -> None:
@@ -112,7 +115,7 @@ def run() -> None:
     session = requests.Session()
     session.headers.update({"User-Agent": "crypto-max7219-display/1.0"})
 
-    logger.info("Démarrage de l'affichage BTC/ETH sur MAX7219")
+    logger.info("Démarrage de l'affichage BTC/ETH/XNO sur MAX7219")
 
     try:
         while True:
@@ -122,6 +125,9 @@ def run() -> None:
             time.sleep(settings.refresh_seconds)
 
             show_asset(device, logger, "ETH", prices["ETH"])
+            time.sleep(settings.refresh_seconds)
+
+            show_asset(device, logger, "XNO", prices["XNO"])
             time.sleep(settings.refresh_seconds)
     except KeyboardInterrupt:
         logger.info("Arrêt demandé par l'utilisateur (Ctrl+C)")
